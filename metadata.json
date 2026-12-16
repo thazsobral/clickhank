@@ -1,0 +1,6 @@
+{
+  "name": "ClickHank",
+  "description": "Jogo de precisão e velocidade de cliques com modos Período e Coordenação, cronômetro regressivo e recordes locais.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
