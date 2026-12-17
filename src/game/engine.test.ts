@@ -46,14 +46,26 @@ test('formatClock displays MM:SS using ceiling seconds and never negative', () =
   assert.equal(formatClock(-500), '00:00');
 });
 
-test('getTargetHitPoints awards 3, 2, 1 from center outward', () => {
-  const radius = 38;
+test('getTargetHitPoints awards 3, 2, 1 from center outward including exact boundaries', () => {
+  const radius = 100;
   assert.equal(getTargetHitPoints(0, 0, radius), 3);
-  assert.equal(getTargetHitPoints(6, 6, radius), 3); // distance ~8.48 -> ratio ~0.223 <= 0.25
-  assert.equal(getTargetHitPoints(15, 0, radius), 2); // ratio ~0.395 <= 0.62
-  assert.equal(getTargetHitPoints(23, 0, radius), 2); // ratio ~0.605 <= 0.62
-  assert.equal(getTargetHitPoints(28, 0, radius), 1); // ratio ~0.737 > 0.62
-  assert.equal(getTargetHitPoints(0, -35, radius), 1);
+  assert.equal(getTargetHitPoints(25, 0, radius), 3); // exact 0.25 boundary
+  assert.equal(getTargetHitPoints(25.1, 0, radius), 2);
+  assert.equal(getTargetHitPoints(62, 0, radius), 2); // exact 0.62 boundary
+  assert.equal(getTargetHitPoints(62.1, 0, radius), 1);
+  assert.equal(getTargetHitPoints(0, -95, radius), 1);
+  assert.equal(getTargetHitPoints(0, 0, 0), 1); // safe fallback when radius <= 0
+  assert.equal(getTargetHitPoints(0, 0, -10), 1);
+});
+
+test('applyTargetHit and applyArenaMiss are no-ops when game is idle or finished', () => {
+  const idle = createInitialRoundState('coordination', 'short');
+  assert.deepEqual(applyTargetHit(idle, 3), idle);
+  assert.deepEqual(applyArenaMiss(idle), idle);
+
+  const finished = { ...idle, status: 'finished' as const, remainingMs: 0, score: 10 };
+  assert.deepEqual(applyTargetHit(finished, 3), finished);
+  assert.deepEqual(applyArenaMiss(finished), finished);
 });
 
 test('period mode keeps target centered, accumulates layered points, and ignores miss time penalty', () => {
@@ -104,12 +116,14 @@ test('coordination mode moves target inside bounds on hit and subtracts 1s on mi
   assert.equal(afterFatalMiss.status, 'finished');
 });
 
-test('generateRandomTargetPosition stays within safe bounds across many samples', () => {
+test('generateRandomTargetPosition stays within safe bounds and displaces from previous spot', () => {
   let pos = { ...CENTER_TARGET_POSITION };
   for (let i = 0; i < 100; i++) {
-    pos = generateRandomTargetPosition(pos);
-    assert.ok(pos.xPercent >= TARGET_BOUNDS.minX && pos.xPercent <= TARGET_BOUNDS.maxX);
-    assert.ok(pos.yPercent >= TARGET_BOUNDS.minY && pos.yPercent <= TARGET_BOUNDS.maxY);
+    const next = generateRandomTargetPosition(pos);
+    assert.ok(next.xPercent >= TARGET_BOUNDS.minX && next.xPercent <= TARGET_BOUNDS.maxX);
+    assert.ok(next.yPercent >= TARGET_BOUNDS.minY && next.yPercent <= TARGET_BOUNDS.maxY);
+    assert.ok(next.xPercent !== pos.xPercent || next.yPercent !== pos.yPercent);
+    pos = next;
   }
 });
 
@@ -141,7 +155,43 @@ test('localStorage best scores are isolated per mode + duration combination', ()
   assert.equal(getBestScore(reloaded, 'coordination', 'average'), 19);
 });
 
-test('computeRunMetrics handles zero and active rounds cleanly based on hits', () => {
+test('loadBestScores and saveBestScore handle corrupted JSON and storage errors gracefully', () => {
+  const brokenStorage: StorageLike = {
+    getItem: () => '{invalid-json',
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+  };
+  assert.deepEqual(loadBestScores(brokenStorage), {});
+
+  const arrayStorage: StorageLike = {
+    getItem: () => '[1, 2, 3]',
+    setItem: () => {},
+  };
+  assert.deepEqual(loadBestScores(arrayStorage), {});
+
+  const partialCorruptStorage: StorageLike = {
+    getItem: () =>
+      JSON.stringify({
+        period_short: 12.9,
+        coordination_short: -5,
+        period_average: 'abc',
+        unknown_key: 99,
+      }),
+    setItem: () => {},
+  };
+  const loaded = loadBestScores(partialCorruptStorage);
+  assert.equal(loaded.period_short, 12);
+  assert.equal(loaded.coordination_short, undefined);
+  assert.equal(loaded.period_average, undefined);
+
+  const result = saveBestScore({}, 'period', 'short', 25, brokenStorage);
+  assert.equal(result.isNewBest, true);
+  assert.equal(result.bestScore, 25);
+});
+
+test('computeRunMetrics handles zero, hits-only, and mixed rounds without exceeding 100% accuracy', () => {
   assert.deepEqual(computeRunMetrics(0, 0, 30_000), { cps: 0, accuracy: 0 });
   assert.deepEqual(computeRunMetrics(30, 10, 10_000), { cps: 3, accuracy: 75 });
+  assert.deepEqual(computeRunMetrics(15, 0, 5_000), { cps: 3, accuracy: 100 });
 });
