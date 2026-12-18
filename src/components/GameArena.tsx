@@ -23,6 +23,7 @@ interface GameArenaProps {
   missFlashId: number;
   summary: RunSummary | null;
   bestScore: number;
+  isAuthenticated: boolean;
   onStart: () => void;
   onResetToIdle: () => void;
   onTargetHit: (xPercent: number, yPercent: number, points: TargetZonePoints) => void;
@@ -39,6 +40,7 @@ export function GameArena({
   missFlashId,
   summary,
   bestScore,
+  isAuthenticated,
   onStart,
   onResetToIdle,
   onTargetHit,
@@ -237,7 +239,9 @@ export function GameArena({
               </div>
               <div className="h-7 w-px bg-slate-200" aria-hidden="true" />
               <div>
-                <span className="block text-xs text-slate-500">Melhor local</span>
+                <span className="block text-xs text-slate-500">
+                  {isAuthenticated ? 'Melhor na nuvem' : 'Melhor local'}
+                </span>
                 <span className="font-mono font-bold tabular-nums text-orange-600">{bestScore} pts</span>
               </div>
             </div>
@@ -253,7 +257,9 @@ export function GameArena({
             </button>
 
             <p className="text-xs text-slate-500 mt-3">
-              Dica: pressione Espaço ou Enter para iniciar
+              {isAuthenticated
+                ? 'Conta conectada · Recordes salvos no Firebase'
+                : 'Dica: pressione Espaço ou Enter para iniciar'}
             </p>
           </div>
         </div>
@@ -274,7 +280,9 @@ export function GameArena({
             </h2>
             {summary.isNewBest && (
               <p className="text-sm font-semibold text-orange-600 mt-1">
-                Novo recorde local registrado!
+                {isAuthenticated
+                  ? 'Novo recorde salvo na nuvem!'
+                  : 'Novo recorde local registrado!'}
               </p>
             )}
 

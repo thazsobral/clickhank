@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { GameArena } from './components/GameArena';
 import { GameControls } from './components/GameControls';
 import { GameHeaderHUD } from './components/GameHeaderHUD';
+import { auth, googleProvider } from './firebase';
+import { mergeBestScores } from './game/cloudSync';
 import {
   applyArenaMiss,
   applyTargetHit,
@@ -9,11 +12,17 @@ import {
   createInitialRoundState,
   generateRandomTargetPosition,
   getBestScore,
+  getBestScoreKey,
   getDurationMs,
   loadBestScores,
   RoundState,
   saveBestScore,
 } from './game/engine';
+import {
+  loadCloudBestScores,
+  saveCloudRecord,
+  syncUserProfile,
+} from './services/firestoreService';
 import {
   ArenaFeedback,
   BestScoresMap,
@@ -25,6 +34,23 @@ import {
 } from './types/game';
 import { playFinishSound, playHitSound, playMissSound, playStartSound } from './utils/sound';
 
+function formatAuthError(error: unknown): string | null {
+  if (!error || typeof error !== 'object') {
+    return 'Não foi possível concluir o login com o Google.';
+  }
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return null;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Pop-up bloqueado pelo navegador. Permita pop-ups para entrar com sua conta Google.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Este domínio ainda não está autorizado no Firebase Auth (Authorized domains).';
+  }
+  return 'Não foi possível autenticar com o Google no momento.';
+}
+
 export default function App() {
   const [round, setRound] = useState<RoundState>(() =>
     createInitialRoundState('period', 'short'),
@@ -35,6 +61,11 @@ export default function App() {
   const [missFlashId, setMissFlashId] = useState(0);
   const [muted, setMuted] = useState(false);
 
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+
   const feedbackIdRef = useRef(0);
   const lastTickRef = useRef<number>(0);
   const roundRef = useRef(round);
@@ -43,6 +74,8 @@ export default function App() {
   bestScoresRef.current = bestScores;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const userRef = useRef(user);
+  userRef.current = user;
   const autostartDoneRef = useRef(false);
 
   const activeBestScore = getBestScore(bestScores, round.mode, round.duration);
@@ -51,6 +84,84 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.state = round.status;
   }, [round.status]);
+
+  // Auth readiness gate and initial cloud record sync
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (!active) return;
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setBestScores(loadBestScores());
+        return;
+      }
+
+      if (!nextUser.emailVerified) {
+        setAuthMessage('Sua conta Google precisa de um e-mail verificado para salvar na nuvem.');
+        return;
+      }
+
+      try {
+        await syncUserProfile(nextUser);
+        const cloudScores = await loadCloudBestScores(nextUser.uid);
+        if (!active) return;
+
+        const guestLocalScores = loadBestScores();
+        const { merged, pendingCloudUploads } = mergeBestScores(guestLocalScores, cloudScores);
+        setBestScores(merged);
+
+        for (const pending of pendingCloudUploads) {
+          await saveCloudRecord(nextUser, {
+            mode: pending.mode,
+            duration: pending.duration,
+            score: pending.score,
+            hits: 0,
+            accuracy: 0,
+            cps: 0,
+          });
+        }
+      } catch {
+        if (active) {
+          setAuthMessage('Não foi possível sincronizar seus recordes na nuvem agora.');
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleSignIn = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthMessage(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const msg = formatAuthError(error);
+      if (msg) {
+        setAuthMessage(msg);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthMessage(null);
+    try {
+      await signOut(auth);
+      setBestScores(loadBestScores());
+    } catch {
+      setAuthMessage('Não foi possível sair da conta agora.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
 
   const spawnFeedback = useCallback(
     (
@@ -72,7 +183,7 @@ export default function App() {
     [],
   );
 
-  // Compute summary and persist best score whenever a round finishes
+  // Compute summary and persist best score (cloud when signed in, localStorage for guests)
   useEffect(() => {
     if (round.status !== 'finished' || summary !== null) {
       return;
@@ -82,13 +193,37 @@ export default function App() {
     const elapsedMs = Math.max(0, totalMs - round.remainingMs);
     const { cps, accuracy } = computeRunMetrics(round.hits, round.misses, elapsedMs);
 
-    const saved = saveBestScore(
-      bestScoresRef.current,
-      round.mode,
-      round.duration,
-      round.score,
-    );
-    setBestScores(saved.bestScores);
+    const activeUser = userRef.current;
+    const key = getBestScoreKey(round.mode, round.duration);
+    const previousBest = getBestScore(bestScoresRef.current, round.mode, round.duration);
+    const cleanScore = Math.max(0, Math.floor(round.score));
+    const isNewBest = cleanScore > previousBest;
+    const nextBest = isNewBest ? cleanScore : previousBest;
+
+    if (activeUser && activeUser.emailVerified) {
+      if (isNewBest) {
+        setBestScores((prev) => ({ ...prev, [key]: cleanScore }));
+        void saveCloudRecord(activeUser, {
+          mode: round.mode,
+          duration: round.duration,
+          score: cleanScore,
+          hits: round.hits,
+          accuracy,
+          cps,
+        }).catch(() => {
+          setAuthMessage('Recorde registrado localmente na sessão, mas falhou ao enviar ao Firebase.');
+        });
+      }
+    } else {
+      const saved = saveBestScore(
+        bestScoresRef.current,
+        round.mode,
+        round.duration,
+        cleanScore,
+      );
+      setBestScores(saved.bestScores);
+    }
+
     setSummary({
       mode: round.mode,
       duration: round.duration,
@@ -96,8 +231,8 @@ export default function App() {
       hits: round.hits,
       hitBreakdown: round.hitBreakdown,
       misses: round.misses,
-      bestScore: saved.bestScore,
-      isNewBest: saved.isNewBest,
+      bestScore: nextBest,
+      isNewBest,
       elapsedMs,
       cps,
       accuracy,
@@ -257,11 +392,32 @@ export default function App() {
         score={round.score}
         bestScore={activeBestScore}
         muted={muted}
+        user={user}
+        authReady={authReady}
+        authBusy={authBusy}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
         onToggleMute={() => setMuted((m) => !m)}
         onStartOrRestart={handleStartOrRestart}
       />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-3.5 sm:gap-4">
+        {authMessage && (
+          <div
+            role="alert"
+            className="w-full bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
+          >
+            <span>{authMessage}</span>
+            <button
+              type="button"
+              onClick={() => setAuthMessage(null)}
+              className="font-semibold text-amber-800 hover:text-amber-950 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Fechar
+            </button>
+          </div>
+        )}
+
         <GameControls
           mode={round.mode}
           duration={round.duration}
@@ -280,6 +436,7 @@ export default function App() {
           missFlashId={missFlashId}
           summary={summary}
           bestScore={activeBestScore}
+          isAuthenticated={Boolean(user && user.emailVerified)}
           onStart={() => startRound()}
           onResetToIdle={resetToIdle}
           onTargetHit={handleTargetHit}

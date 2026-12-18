@@ -1,0 +1,169 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnerRecordId(recordId) {
+      return recordId == (request.auth.uid + '_period_short')
+        || recordId == (request.auth.uid + '_period_average')
+        || recordId == (request.auth.uid + '_period_long')
+        || recordId == (request.auth.uid + '_coordination_short')
+        || recordId == (request.auth.uid + '_coordination_average')
+        || recordId == (request.auth.uid + '_coordination_long');
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerRecord(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'mode',
+          'duration',
+          'bestScore',
+          'bestHits',
+          'bestAccuracy',
+          'bestCps',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'mode',
+          'duration',
+          'bestScore',
+          'bestHits',
+          'bestAccuracy',
+          'bestCps',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && data.mode is string
+        && data.mode in ['period', 'coordination']
+        && data.duration is string
+        && data.duration in ['short', 'average', 'long']
+        && data.bestScore is int
+        && data.bestScore >= 0
+        && data.bestScore <= 100000
+        && data.bestHits is int
+        && data.bestHits >= 0
+        && data.bestHits <= 100000
+        && data.bestAccuracy is int
+        && data.bestAccuracy >= 0
+        && data.bestAccuracy <= 100
+        && (data.bestCps is int || data.bestCps is float)
+        && data.bestCps >= 0
+        && data.bestCps <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isExpectedRecordId(recordId, data) {
+      return recordId == (request.auth.uid + '_' + data.mode + '_' + data.duration);
+    }
+
+    // Private user profiles (PII isolated strictly to verified owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Best score records (PII-free, deterministic ID per user + mode + duration)
+    match /records/{recordId} {
+      allow get: if isSignedIn()
+        && isValidId(recordId)
+        && isOwnerRecordId(recordId)
+        && (resource == null || existing().uid == request.auth.uid);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isVerifiedEmail()
+        && isValidId(recordId)
+        && isValidPlayerRecord(incoming())
+        && isExpectedRecordId(recordId, incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(recordId)
+        && isValidPlayerRecord(incoming())
+        && existing().uid == request.auth.uid
+        && isExpectedRecordId(recordId, incoming())
+        && incoming().uid == existing().uid
+        && incoming().mode == existing().mode
+        && incoming().duration == existing().duration
+        && incoming().createdAt == existing().createdAt
+        && incoming().bestScore >= existing().bestScore
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'bestScore',
+          'bestHits',
+          'bestAccuracy',
+          'bestCps',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

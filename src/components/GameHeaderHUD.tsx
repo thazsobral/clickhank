@@ -1,4 +1,6 @@
-import { RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { User } from 'firebase/auth';
+import { LogIn, LogOut, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { sanitizeDisplayName } from '../game/cloudSync';
 import { formatClock } from '../game/engine';
 import { GameStatus } from '../types/game';
 
@@ -8,6 +10,11 @@ interface GameHeaderHUDProps {
   score: number;
   bestScore: number;
   muted: boolean;
+  user: User | null;
+  authReady: boolean;
+  authBusy: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onToggleMute: () => void;
   onStartOrRestart: () => void;
 }
@@ -18,15 +25,21 @@ export function GameHeaderHUD({
   score,
   bestScore,
   muted,
+  user,
+  authReady,
+  authBusy,
+  onSignIn,
+  onSignOut,
   onToggleMute,
   onStartOrRestart,
 }: GameHeaderHUDProps) {
   const isUrgent = status === 'playing' && remainingMs > 0 && remainingMs <= 5000;
+  const playerLabel = user ? sanitizeDisplayName(user.displayName) : null;
 
   return (
     <header className="w-full bg-white border-b border-slate-200 px-4 sm:px-6 py-3">
-      <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 shrink-0">
+      <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-2 shrink-0">
           <svg
             width="28"
             height="28"
@@ -35,18 +48,32 @@ export function GameHeaderHUD({
             aria-hidden="true"
             className="shrink-0"
           >
-            <rect x="1.5" y="1.5" width="25" height="25" rx="6" fill="#11161F" stroke="#1E293B" strokeWidth="1.5" />
+            <rect
+              x="1.5"
+              y="1.5"
+              width="25"
+              height="25"
+              rx="6"
+              fill="#11161F"
+              stroke="#1E293B"
+              strokeWidth="1.5"
+            />
             <circle cx="14" cy="14" r="7" stroke="#F97316" strokeWidth="2" />
             <circle cx="14" cy="14" r="2.5" fill="#F97316" />
-            <path d="M14 4V7M14 21V24M4 14H7M21 14H24" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+            <path
+              d="M14 4V7M14 21V24M4 14H7M21 14H24"
+              stroke="#94A3B8"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
           </svg>
-          <span className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+          <span className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             ClickHank
           </span>
         </div>
 
         <div
-          className="flex items-center gap-5 sm:gap-8 order-3 sm:order-2 w-full sm:w-auto justify-between sm:justify-center border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100"
+          className="flex items-center gap-4 sm:gap-7 order-3 lg:order-2 w-full lg:w-auto justify-between lg:justify-center border-t lg:border-t-0 pt-2.5 lg:pt-0 border-slate-100"
           aria-live="polite"
         >
           <div className="flex flex-col">
@@ -81,7 +108,7 @@ export function GameHeaderHUD({
 
           <div className="flex flex-col">
             <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-              Melhor Local
+              {user ? 'Melhor Nuvem' : 'Melhor Local'}
             </span>
             <span
               data-testid="hud-best"
@@ -92,13 +119,46 @@ export function GameHeaderHUD({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 order-2 sm:order-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 order-2 lg:order-3 shrink-0">
+          {user ? (
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span
+                data-testid="auth-user-name"
+                className="hidden sm:inline text-xs font-semibold text-slate-700 max-w-[120px] truncate"
+                title={playerLabel ?? undefined}
+              >
+                {playerLabel}
+              </span>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onSignOut}
+                aria-label="Sair da conta"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-10 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+              >
+                <LogOut className="w-4 h-4" />
+                <span className="hidden sm:inline">Sair</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!authReady || authBusy}
+              onClick={onSignIn}
+              aria-label="Entrar com Google"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-10 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>{authBusy ? 'Entrando...' : 'Entrar'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
             aria-pressed={muted}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 transition-colors cursor-pointer shrink-0"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -106,7 +166,7 @@ export function GameHeaderHUD({
           <button
             type="button"
             onClick={onStartOrRestart}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-10 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-slate-900 text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 min-h-10 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-slate-900 text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
           >
             {status === 'playing' ? (
               <>
@@ -114,7 +174,7 @@ export function GameHeaderHUD({
                 <span>Reiniciar</span>
               </>
             ) : (
-              <span>{status === 'finished' ? 'Jogar Novamente' : 'Iniciar'}</span>
+              <span>{status === 'finished' ? 'Jogar' : 'Iniciar'}</span>
             )}
           </button>
         </div>

@@ -105,6 +105,20 @@ export function loadBestScores(storage?: StorageLike | null): BestScoresMap {
   }
 }
 
+export function persistBestScoresMap(
+  scores: BestScoresMap,
+  storage?: StorageLike | null,
+): void {
+  const targetStorage = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (targetStorage) {
+    try {
+      targetStorage.setItem(BEST_SCORES_STORAGE_KEY, JSON.stringify(scores));
+    } catch {
+      // Ignore storage quota or privacy-mode errors gracefully
+    }
+  }
+}
+
 export function saveBestScore(
   bestScores: BestScoresMap,
   mode: GameMode,
@@ -129,14 +143,7 @@ export function saveBestScore(
     [key]: cleanScore,
   };
 
-  const targetStorage = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
-  if (targetStorage) {
-    try {
-      targetStorage.setItem(BEST_SCORES_STORAGE_KEY, JSON.stringify(nextBestScores));
-    } catch {
-      // Ignore storage quota or privacy-mode errors gracefully
-    }
-  }
+  persistBestScoresMap(nextBestScores, storage);
 
   return {
     bestScores: nextBestScores,

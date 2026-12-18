@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile storing account metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Player display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified account email address (private to owner)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "PlayerRecord": {
+      "title": "PlayerRecord",
+      "description": "Best score record per player, mode, and duration (PII-free for future leaderboard use).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Public player nickname without email or PII."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["period", "coordination"],
+          "description": "ClickHank game mode."
+        },
+        "duration": {
+          "type": "string",
+          "enum": ["short", "average", "long"],
+          "description": "ClickHank round duration."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest score achieved for this mode and duration."
+        },
+        "bestHits": {
+          "type": "integer",
+          "description": "Valid target clicks on the best run."
+        },
+        "bestAccuracy": {
+          "type": "integer",
+          "description": "Accuracy percentage (0 to 100) on the best run."
+        },
+        "bestCps": {
+          "type": "number",
+          "description": "Clicks per second on the best run."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this record was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "mode",
+        "duration",
+        "bestScore",
+        "bestHits",
+        "bestAccuracy",
+        "bestCps",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account documents accessible strictly by the authenticated owner."
+    },
+    "/records/{recordId}": {
+      "schema": { "$ref": "#/entities/PlayerRecord" },
+      "description": "Best score records keyed deterministically by {uid}_{mode}_{duration}."
+    }
+  }
+}
