@@ -3,6 +3,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import { GameArena } from './components/GameArena';
 import { GameControls } from './components/GameControls';
 import { GameHeaderHUD } from './components/GameHeaderHUD';
+import { RankingModal } from './components/RankingModal';
 import { auth, googleProvider } from './firebase';
 import { mergeBestScores } from './game/cloudSync';
 import {
@@ -65,6 +66,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [rankingOpen, setRankingOpen] = useState(false);
+  const rankingOpenRef = useRef(rankingOpen);
+  rankingOpenRef.current = rankingOpen;
 
   const feedbackIdRef = useRef(0);
   const lastTickRef = useRef<number>(0);
@@ -363,6 +367,7 @@ export default function App() {
   // Keyboard shortcut: Enter / Space starts from idle
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (rankingOpenRef.current) return;
       if (roundRef.current.status === 'idle' && (e.key === ' ' || e.key === 'Enter')) {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'BUTTON') return;
@@ -397,6 +402,7 @@ export default function App() {
         authBusy={authBusy}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
+        onOpenRanking={() => setRankingOpen(true)}
         onToggleMute={() => setMuted((m) => !m)}
         onStartOrRestart={handleStartOrRestart}
       />
@@ -439,10 +445,28 @@ export default function App() {
           isAuthenticated={Boolean(user && user.emailVerified)}
           onStart={() => startRound()}
           onResetToIdle={resetToIdle}
+          onOpenRanking={() => setRankingOpen(true)}
           onTargetHit={handleTargetHit}
           onArenaMiss={handleArenaMiss}
         />
       </main>
+
+      <RankingModal
+        isOpen={rankingOpen}
+        initialMode={round.mode}
+        initialDuration={round.duration}
+        user={user}
+        authReady={authReady}
+        authBusy={authBusy}
+        onClose={() => setRankingOpen(false)}
+        onSignIn={handleSignIn}
+        onPlaySelection={(mode, duration) => {
+          setRankingOpen(false);
+          setSummary(null);
+          setFeedbacks([]);
+          setRound(createInitialRoundState(mode, duration));
+        }}
+      />
     </div>
   );
 }

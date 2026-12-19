@@ -137,7 +137,17 @@ service cloud.firestore {
         && isValidId(recordId)
         && isOwnerRecordId(recordId)
         && (resource == null || existing().uid == request.auth.uid);
-      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow list: if isSignedIn() && (
+        existing().uid == request.auth.uid
+        || (
+          request.query.limit != null
+          && request.query.limit <= 50
+          && existing().mode in ['period', 'coordination']
+          && existing().duration in ['short', 'average', 'long']
+          && existing().bestScore is int
+          && existing().bestScore > 0
+        )
+      );
       allow create: if isVerifiedEmail()
         && isValidId(recordId)
         && isValidPlayerRecord(incoming())

@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -16,6 +17,9 @@ import {
   buildRecordDocId,
   buildSafeFirestoreErrorInfo,
   clampRecordMetrics,
+  formatLeaderboardEntries,
+  LEADERBOARD_LIMIT,
+  LeaderboardEntry,
   SafeFirestoreErrorInfo,
   sanitizeDisplayName,
   sanitizeEmail,
@@ -207,5 +211,32 @@ export async function saveCloudRecord(
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, recordPath);
+  }
+}
+
+export async function loadLeaderboard(
+  mode: GameMode,
+  duration: GameDuration,
+  maxEntries: number = LEADERBOARD_LIMIT,
+): Promise<LeaderboardEntry[]> {
+  const path = 'records';
+  const safeLimit = Math.max(1, Math.min(50, Math.floor(maxEntries)));
+  try {
+    const q = query(
+      collection(db, path),
+      where('mode', '==', mode),
+      where('duration', '==', duration),
+      where('bestScore', '>', 0),
+      orderBy('bestScore', 'desc'),
+      limit(safeLimit),
+    );
+    const snapshot = await getDocs(q);
+    const rawDocs = snapshot.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }));
+    return formatLeaderboardEntries(rawDocs, safeLimit);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }

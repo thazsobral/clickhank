@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw, Trophy } from 'lucide-react';
 import {
   ArenaFeedback,
   DURATION_SECONDS,
@@ -26,6 +26,7 @@ interface GameArenaProps {
   isAuthenticated: boolean;
   onStart: () => void;
   onResetToIdle: () => void;
+  onOpenRanking: () => void;
   onTargetHit: (xPercent: number, yPercent: number, points: TargetZonePoints) => void;
   onArenaMiss: (xPercent: number, yPercent: number) => void;
 }
@@ -43,6 +44,7 @@ export function GameArena({
   isAuthenticated,
   onStart,
   onResetToIdle,
+  onOpenRanking,
   onTargetHit,
   onArenaMiss,
 }: GameArenaProps) {
@@ -350,6 +352,15 @@ export function GameArena({
                 Configurar
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={onOpenRanking}
+              className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-10 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-50 text-xs sm:text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+            >
+              <Trophy className="w-4 h-4 text-orange-600" />
+              <span>Ver Ranking Global</span>
+            </button>
           </div>
         </div>
       )}

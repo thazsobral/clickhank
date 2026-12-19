@@ -1,5 +1,5 @@
 import { User } from 'firebase/auth';
-import { LogIn, LogOut, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { LogIn, LogOut, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { sanitizeDisplayName } from '../game/cloudSync';
 import { formatClock } from '../game/engine';
 import { GameStatus } from '../types/game';
@@ -15,6 +15,7 @@ interface GameHeaderHUDProps {
   authBusy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
+  onOpenRanking: () => void;
   onToggleMute: () => void;
   onStartOrRestart: () => void;
 }
@@ -30,6 +31,7 @@ export function GameHeaderHUD({
   authBusy,
   onSignIn,
   onSignOut,
+  onOpenRanking,
   onToggleMute,
   onStartOrRestart,
 }: GameHeaderHUDProps) {
@@ -152,6 +154,17 @@ export function GameHeaderHUD({
               <span>{authBusy ? 'Entrando...' : 'Entrar'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenRanking}
+            aria-label="Ver ranking"
+            data-testid="open-ranking-btn"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-10 min-w-10 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+          >
+            <Trophy className="w-4 h-4 text-orange-600" />
+            <span className="hidden sm:inline">Ranking</span>
+          </button>
 
           <button
             type="button"

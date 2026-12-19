@@ -130,3 +130,127 @@ export function buildSafeFirestoreErrorInfo(
   };
 }
 
+export const LEADERBOARD_LIMIT = 20;
+
+export interface LeaderboardEntry {
+  id: string;
+  uid: string;
+  displayName: string;
+  mode: GameMode;
+  duration: GameDuration;
+  bestScore: number;
+  bestHits: number;
+  bestAccuracy: number;
+  bestCps: number;
+  rank: number;
+}
+
+export interface RawLeaderboardRecord {
+  id: string;
+  uid?: unknown;
+  displayName?: unknown;
+  mode?: unknown;
+  duration?: unknown;
+  bestScore?: unknown;
+  bestHits?: unknown;
+  bestAccuracy?: unknown;
+  bestCps?: unknown;
+}
+
+export type RankingErrorKind = 'index_required' | 'rules_required' | 'offline' | 'unknown';
+
+export function formatLeaderboardEntries(
+  rawDocs: RawLeaderboardRecord[],
+  maxEntries: number = LEADERBOARD_LIMIT,
+): LeaderboardEntry[] {
+  const valid: Omit<LeaderboardEntry, 'rank'>[] = [];
+
+  for (const item of rawDocs) {
+    if (
+      typeof item.uid !== 'string' ||
+      !item.uid ||
+      (item.mode !== 'period' && item.mode !== 'coordination') ||
+      (item.duration !== 'short' && item.duration !== 'average' && item.duration !== 'long') ||
+      typeof item.bestScore !== 'number' ||
+      !Number.isFinite(item.bestScore) ||
+      item.bestScore <= 0
+    ) {
+      continue;
+    }
+
+    const metrics = clampRecordMetrics({
+      score: item.bestScore,
+      hits: typeof item.bestHits === 'number' && Number.isFinite(item.bestHits) ? item.bestHits : 0,
+      accuracy:
+        typeof item.bestAccuracy === 'number' && Number.isFinite(item.bestAccuracy)
+          ? item.bestAccuracy
+          : 0,
+      cps: typeof item.bestCps === 'number' && Number.isFinite(item.bestCps) ? item.bestCps : 0,
+    });
+
+    valid.push({
+      id: item.id,
+      uid: item.uid,
+      displayName: sanitizeDisplayName(
+        typeof item.displayName === 'string' ? item.displayName : undefined,
+      ),
+      mode: item.mode,
+      duration: item.duration,
+      bestScore: metrics.bestScore,
+      bestHits: metrics.bestHits,
+      bestAccuracy: metrics.bestAccuracy,
+      bestCps: metrics.bestCps,
+    });
+  }
+
+  valid.sort((a, b) => {
+    if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+    if (b.bestAccuracy !== a.bestAccuracy) return b.bestAccuracy - a.bestAccuracy;
+    if (b.bestCps !== a.bestCps) return b.bestCps - a.bestCps;
+    return a.displayName.localeCompare(b.displayName, 'pt-BR');
+  });
+
+  const safeCap = Math.max(1, Math.min(50, Math.floor(maxEntries)));
+  return valid.slice(0, safeCap).map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1,
+  }));
+}
+
+export function findCurrentUserRank(
+  entries: LeaderboardEntry[],
+  uid: string | null | undefined,
+): LeaderboardEntry | null {
+  if (!uid) return null;
+  return entries.find((entry) => entry.uid === uid) ?? null;
+}
+
+export function classifyRankingError(error: unknown): RankingErrorKind {
+  const message =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : typeof error === 'string'
+        ? error.toLowerCase()
+        : '';
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code).toLowerCase()
+      : '';
+
+  if (code.includes('failed-precondition') || message.includes('requires an index')) {
+    return 'index_required';
+  }
+  if (code.includes('permission-denied') || message.includes('missing or insufficient permissions')) {
+    return 'rules_required';
+  }
+  if (
+    code.includes('unavailable') ||
+    message.includes('the client is offline') ||
+    message.includes('network')
+  ) {
+    return 'offline';
+  }
+  return 'unknown';
+}
+
+

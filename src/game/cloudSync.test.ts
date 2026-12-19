@@ -4,6 +4,9 @@ import {
   buildRecordDocId,
   buildSafeFirestoreErrorInfo,
   clampRecordMetrics,
+  classifyRankingError,
+  findCurrentUserRank,
+  formatLeaderboardEntries,
   MAX_DISPLAY_NAME_LENGTH,
   mergeBestScores,
   sanitizeDisplayName,
@@ -76,4 +79,86 @@ test('buildSafeFirestoreErrorInfo strips user UIDs from paths and redacts email 
   assert.equal(serialized.includes('uidSecret123'), false);
   assert.equal(info.isSignedIn, true);
   assert.equal(info.emailVerified, true);
+});
+
+test('formatLeaderboardEntries filters invalid rows, breaks ties deterministically, and assigns ranks', () => {
+  const entries = formatLeaderboardEntries([
+    {
+      id: 'a_period_short',
+      uid: 'a',
+      displayName: 'Carlos',
+      mode: 'period',
+      duration: 'short',
+      bestScore: 50,
+      bestHits: 20,
+      bestAccuracy: 80,
+      bestCps: 3.1,
+    },
+    {
+      id: 'b_period_short',
+      uid: 'b',
+      displayName: 'Ana',
+      mode: 'period',
+      duration: 'short',
+      bestScore: 50,
+      bestHits: 22,
+      bestAccuracy: 95,
+      bestCps: 3.8,
+    },
+    {
+      id: 'c_period_short',
+      uid: 'c',
+      displayName: 'Beto',
+      mode: 'period',
+      duration: 'short',
+      bestScore: 80,
+      bestHits: 30,
+      bestAccuracy: 90,
+      bestCps: 4.5,
+    },
+    {
+      id: 'zero_score',
+      uid: 'z',
+      displayName: 'Zero',
+      mode: 'period',
+      duration: 'short',
+      bestScore: 0,
+    },
+    {
+      id: 'bad_mode',
+      uid: 'x',
+      displayName: 'Invalid',
+      mode: 'hack',
+      duration: 'short',
+      bestScore: 999,
+    },
+  ]);
+
+  assert.equal(entries.length, 3);
+  assert.deepEqual(
+    entries.map((e) => ({ rank: e.rank, uid: e.uid, score: e.bestScore })),
+    [
+      { rank: 1, uid: 'c', score: 80 },
+      { rank: 2, uid: 'b', score: 50 },
+      { rank: 3, uid: 'a', score: 50 },
+    ],
+  );
+  assert.equal(findCurrentUserRank(entries, 'b')?.rank, 2);
+  assert.equal(findCurrentUserRank(entries, 'missing'), null);
+});
+
+test('classifyRankingError maps Firebase error codes to user-friendly categories', () => {
+  assert.equal(
+    classifyRankingError(new Error('The query requires an index. failed-precondition')),
+    'index_required',
+  );
+  assert.equal(
+    classifyRankingError({ code: 'permission-denied', message: 'Denied' }),
+    'rules_required',
+  );
+  assert.equal(
+    classifyRankingError(new Error('Failed to get document because the client is offline.')),
+    'offline',
+  );
+  assert.equal(classifyRankingError(new Error('Something unexpected')), 'unknown');
 });
