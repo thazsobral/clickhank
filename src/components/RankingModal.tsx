@@ -4,6 +4,7 @@ import { LogIn, RefreshCw, Trophy, X } from 'lucide-react';
 import {
   classifyRankingError,
   findCurrentUserRank,
+  hasMissingRecordMetrics,
   LeaderboardEntry,
   RankingErrorKind,
 } from '../game/cloudSync';
@@ -308,6 +309,7 @@ export function RankingModal({
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {entries.map((entry) => {
                     const isMe = entry.uid === user.uid;
+                    const missingMetrics = hasMissingRecordMetrics(entry);
                     const rankClass =
                       entry.rank === 1
                         ? 'text-orange-600 font-bold'
@@ -346,13 +348,29 @@ export function RankingModal({
                         >
                           {entry.bestScore}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 hidden sm:table-cell">
-                          {entry.bestCps.toFixed(1)} clq/s
+                        <td
+                          className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 hidden sm:table-cell"
+                          title={
+                            missingMetrics
+                              ? 'Recorde importado do modo visitante sem detalhes da partida'
+                              : undefined
+                          }
+                        >
+                          {missingMetrics ? '—' : `${entry.bestCps.toFixed(1)} clq/s`}
                         </td>
-                        <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-slate-600 hidden sm:table-cell">
-                          {selectedMode === 'coordination'
-                            ? `${entry.bestAccuracy}%`
-                            : entry.bestHits}
+                        <td
+                          className="py-2.5 pl-3 text-right font-mono tabular-nums text-slate-600 hidden sm:table-cell"
+                          title={
+                            missingMetrics
+                              ? 'Recorde importado do modo visitante sem detalhes da partida'
+                              : undefined
+                          }
+                        >
+                          {missingMetrics
+                            ? '—'
+                            : selectedMode === 'coordination'
+                              ? `${entry.bestAccuracy}%`
+                              : entry.bestHits}
                         </td>
                       </tr>
                     );

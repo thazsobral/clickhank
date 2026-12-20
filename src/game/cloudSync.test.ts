@@ -7,6 +7,7 @@ import {
   classifyRankingError,
   findCurrentUserRank,
   formatLeaderboardEntries,
+  hasMissingRecordMetrics,
   MAX_DISPLAY_NAME_LENGTH,
   mergeBestScores,
   sanitizeDisplayName,
@@ -161,4 +162,19 @@ test('classifyRankingError maps Firebase error codes to user-friendly categories
     'offline',
   );
   assert.equal(classifyRankingError(new Error('Something unexpected')), 'unknown');
+});
+
+test('hasMissingRecordMetrics detects migrated records with positive score and all-zero stats', () => {
+  assert.equal(
+    hasMissingRecordMetrics({ bestScore: 51, bestHits: 0, bestAccuracy: 0, bestCps: 0 }),
+    true,
+  );
+  assert.equal(
+    hasMissingRecordMetrics({ bestScore: 51, bestHits: 21, bestAccuracy: 95, bestCps: 0.7 }),
+    false,
+  );
+  assert.equal(
+    hasMissingRecordMetrics({ bestScore: 0, bestHits: 0, bestAccuracy: 0, bestCps: 0 }),
+    false,
+  );
 });

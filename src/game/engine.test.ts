@@ -10,7 +10,9 @@ import {
   getBestScore,
   getDurationMs,
   getTargetHitPoints,
+  loadBestMetrics,
   loadBestScores,
+  saveBestMetrics,
   saveBestScore,
   StorageLike,
   TARGET_BOUNDS,
@@ -194,4 +196,17 @@ test('computeRunMetrics handles zero, hits-only, and mixed rounds without exceed
   assert.deepEqual(computeRunMetrics(0, 0, 30_000), { cps: 0, accuracy: 0 });
   assert.deepEqual(computeRunMetrics(30, 10, 10_000), { cps: 3, accuracy: 75 });
   assert.deepEqual(computeRunMetrics(15, 0, 5_000), { cps: 3, accuracy: 100 });
+});
+
+test('saveBestMetrics and loadBestMetrics persist bounded run stats and ignore corrupted entries', () => {
+  const storage = createMemoryStorage();
+  saveBestMetrics('coordination', 'short', { hits: 22.8, accuracy: 120, cps: 3.66 }, storage);
+  const loaded = loadBestMetrics(storage);
+  assert.deepEqual(loaded.coordination_short, { hits: 22, accuracy: 100, cps: 3.7 });
+
+  const corrupt: StorageLike = {
+    getItem: () => JSON.stringify({ period_short: { hits: 0, accuracy: 0, cps: 0 }, bad: 'x' }),
+    setItem: () => {},
+  };
+  assert.deepEqual(loadBestMetrics(corrupt), {});
 });

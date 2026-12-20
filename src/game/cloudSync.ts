@@ -253,4 +253,18 @@ export function classifyRankingError(error: unknown): RankingErrorKind {
   return 'unknown';
 }
 
+export function hasMissingRecordMetrics(entry: {
+  bestScore: number;
+  bestHits: number;
+  bestAccuracy: number;
+  bestCps: number;
+}): boolean {
+  return (
+    entry.bestScore > 0 &&
+    entry.bestHits === 0 &&
+    entry.bestAccuracy === 0 &&
+    entry.bestCps === 0
+  );
+}
+
 

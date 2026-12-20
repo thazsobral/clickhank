@@ -15,8 +15,10 @@ import {
   getBestScore,
   getBestScoreKey,
   getDurationMs,
+  loadBestMetrics,
   loadBestScores,
   RoundState,
+  saveBestMetrics,
   saveBestScore,
 } from './game/engine';
 import {
@@ -113,17 +115,20 @@ export default function App() {
         if (!active) return;
 
         const guestLocalScores = loadBestScores();
+        const guestLocalMetrics = loadBestMetrics();
         const { merged, pendingCloudUploads } = mergeBestScores(guestLocalScores, cloudScores);
         setBestScores(merged);
 
         for (const pending of pendingCloudUploads) {
+          const comboKey = getBestScoreKey(pending.mode, pending.duration);
+          const savedMetrics = guestLocalMetrics[comboKey];
           await saveCloudRecord(nextUser, {
             mode: pending.mode,
             duration: pending.duration,
             score: pending.score,
-            hits: 0,
-            accuracy: 0,
-            cps: 0,
+            hits: savedMetrics?.hits ?? 0,
+            accuracy: savedMetrics?.accuracy ?? 0,
+            cps: savedMetrics?.cps ?? 0,
           });
         }
       } catch {
@@ -207,6 +212,8 @@ export default function App() {
     if (activeUser && activeUser.emailVerified) {
       if (isNewBest) {
         setBestScores((prev) => ({ ...prev, [key]: cleanScore }));
+      }
+      if (isNewBest || (cleanScore > 0 && cleanScore === previousBest)) {
         void saveCloudRecord(activeUser, {
           mode: round.mode,
           duration: round.duration,
@@ -215,7 +222,9 @@ export default function App() {
           accuracy,
           cps,
         }).catch(() => {
-          setAuthMessage('Recorde registrado localmente na sessão, mas falhou ao enviar ao Firebase.');
+          if (isNewBest) {
+            setAuthMessage('Recorde registrado localmente na sessão, mas falhou ao enviar ao Firebase.');
+          }
         });
       }
     } else {
@@ -225,6 +234,13 @@ export default function App() {
         round.duration,
         cleanScore,
       );
+      if (saved.isNewBest) {
+        saveBestMetrics(round.mode, round.duration, {
+          hits: round.hits,
+          accuracy,
+          cps,
+        });
+      }
       setBestScores(saved.bestScores);
     }
 

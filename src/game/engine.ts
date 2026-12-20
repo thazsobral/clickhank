@@ -12,7 +12,16 @@ import {
 } from '../types/game';
 
 export const BEST_SCORES_STORAGE_KEY = 'clickhank:best-scores:v1';
+export const BEST_METRICS_STORAGE_KEY = 'clickhank:best-metrics:v1';
 export const MISS_PENALTY_MS = 1000;
+
+export interface BestRunMetrics {
+  hits: number;
+  accuracy: number;
+  cps: number;
+}
+
+export type BestMetricsMap = Partial<Record<BestScoreComboKey, BestRunMetrics>>;
 
 export const TARGET_BOUNDS = {
   minX: 12,
@@ -150,6 +159,85 @@ export function saveBestScore(
     isNewBest: true,
     bestScore: cleanScore,
   };
+}
+
+export function loadBestMetrics(storage?: StorageLike | null): BestMetricsMap {
+  const targetStorage = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!targetStorage) {
+    return {};
+  }
+
+  try {
+    const raw = targetStorage.getItem(BEST_METRICS_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+
+    const sanitized: BestMetricsMap = {};
+    const validModes: GameMode[] = ['period', 'coordination'];
+    const validDurations: GameDuration[] = ['short', 'average', 'long'];
+
+    for (const mode of validModes) {
+      for (const duration of validDurations) {
+        const key = getBestScoreKey(mode, duration);
+        const entry = (parsed as Record<string, unknown>)[key];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          continue;
+        }
+        const rec = entry as Record<string, unknown>;
+        const hits =
+          typeof rec.hits === 'number' && Number.isFinite(rec.hits) && rec.hits >= 0
+            ? Math.floor(rec.hits)
+            : 0;
+        const accuracy =
+          typeof rec.accuracy === 'number' && Number.isFinite(rec.accuracy) && rec.accuracy >= 0
+            ? Math.min(100, Math.round(rec.accuracy))
+            : 0;
+        const cps =
+          typeof rec.cps === 'number' && Number.isFinite(rec.cps) && rec.cps >= 0
+            ? Math.min(100, Math.round(rec.cps * 10) / 10)
+            : 0;
+        if (hits > 0 || accuracy > 0 || cps > 0) {
+          sanitized[key] = { hits, accuracy, cps };
+        }
+      }
+    }
+
+    return sanitized;
+  } catch {
+    return {};
+  }
+}
+
+export function saveBestMetrics(
+  mode: GameMode,
+  duration: GameDuration,
+  metrics: BestRunMetrics,
+  storage?: StorageLike | null,
+): void {
+  const targetStorage = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!targetStorage) {
+    return;
+  }
+  const key = getBestScoreKey(mode, duration);
+  const current = loadBestMetrics(targetStorage);
+  const next: BestMetricsMap = {
+    ...current,
+    [key]: {
+      hits: Math.max(0, Math.floor(metrics.hits || 0)),
+      accuracy: Math.max(0, Math.min(100, Math.round(metrics.accuracy || 0))),
+      cps: Math.max(0, Math.min(100, Math.round((Number.isFinite(metrics.cps) ? metrics.cps : 0) * 10) / 10)),
+    },
+  };
+  try {
+    targetStorage.setItem(BEST_METRICS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or privacy-mode errors gracefully
+  }
 }
 
 export function generateRandomTargetPosition(

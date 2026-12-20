@@ -18,6 +18,7 @@ import {
   buildSafeFirestoreErrorInfo,
   clampRecordMetrics,
   formatLeaderboardEntries,
+  hasMissingRecordMetrics,
   LEADERBOARD_LIMIT,
   LeaderboardEntry,
   SafeFirestoreErrorInfo,
@@ -194,8 +195,20 @@ export async function saveCloudRecord(
     }
   }
 
-  const currentBest = Number(existingSnap.data().bestScore ?? 0);
-  if (metrics.bestScore <= currentBest) {
+  const existingData = existingSnap.data();
+  const currentBest = Number(existingData.bestScore ?? 0);
+  const existingHasMissingMetrics = hasMissingRecordMetrics({
+    bestScore: currentBest,
+    bestHits: Number(existingData.bestHits ?? 0),
+    bestAccuracy: Number(existingData.bestAccuracy ?? 0),
+    bestCps: Number(existingData.bestCps ?? 0),
+  });
+  const incomingHasMetrics =
+    metrics.bestHits > 0 || metrics.bestAccuracy > 0 || metrics.bestCps > 0;
+  const shouldBackfillMetrics =
+    metrics.bestScore === currentBest && existingHasMissingMetrics && incomingHasMetrics;
+
+  if (metrics.bestScore < currentBest || (metrics.bestScore === currentBest && !shouldBackfillMetrics)) {
     return false;
   }
 
